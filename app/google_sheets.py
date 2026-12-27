@@ -1,3 +1,12 @@
+"""
+- Reads the spreadsheet ID from .env.
+- Reads the worksheet name from .env.
+- Retains optional parameters for future Spreadsheet Registry integration.
+- Authenticates using the existing service account.
+- Retains read-only permissions.
+- Preserves the existing read_records() functionality.
+- Removes the duplicate constructor.
+"""
 
 import os
 from pathlib import Path

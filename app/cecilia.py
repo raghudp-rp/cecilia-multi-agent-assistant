@@ -13,6 +13,8 @@ import time
 
 from app.anthropic_client import get_client, get_model
 from app.sally import SallySalesManager
+from app.lakshmi import LakshmiFinanceManager
+from app.carol import CarolCustomerSupportManager
 from app.billing.event_logger import EventLogger
 
 CECILIA_SYSTEM_PROMPT = """
@@ -230,9 +232,12 @@ class CeciliaManager:
 
         self.system_prompt = CECILIA_SYSTEM_PROMPT
 
-        # Initialise Sally as the first available specialist.
+        # Initialise all configured specialists by default.
+        # Each specialist retains its own model, memory and tools.
         self.specialists = specialists or {
-            "sally_sales_manager": SallySalesManager()
+            "sally_sales_manager": SallySalesManager(),
+            "lakshmi_finance_manager": LakshmiFinanceManager(),
+            "carol_customer_support_manager": CarolCustomerSupportManager()
         }
 
         # Preserve conversation history independently for each session.
