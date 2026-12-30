@@ -1,0 +1,10 @@
+/* Global reset keeps the React application aligned to the browser viewport. */
+* { box-sizing: border-box; }
+html, body, #root { width: 100%; min-height: 100%; margin: 0; }
+body { min-width: 320px; min-height: 100vh; }
+
+/* Visible keyboard focus supports keyboard and switch navigation. */
+button:focus-visible, textarea:focus-visible, input:focus-visible {
+  outline: 2px solid #73947D;
+  outline-offset: 2px;
+}
