@@ -6,7 +6,7 @@ model_usage projection for an existing model_call event, then removes that
 projection. It never updates or deletes the authoritative event ledger.
 
 Run from the project root:
-    python test_pricing_repository_functional.py
+python test_pricing_repository_functional.py
 """
 
 from datetime import datetime, timedelta, timezone
@@ -72,18 +72,10 @@ def create_temporary_usage_projection(event_id, test_pricing_id):
             cursor.execute(
                 """
                 INSERT INTO model_usage (
-                    event_id,
-                    pricing_id,
-                    provider,
-                    model,
-                    input_tokens,
-                    output_tokens,
-                    cached_input_tokens,
-                    reasoning_tokens,
-                    total_tokens,
-                    raw_usage,
-                    calculation_status,
-                    cache_creation_input_tokens,
+                    event_id, pricing_id, provider, model,
+                    input_tokens, output_tokens, cached_input_tokens,
+                    reasoning_tokens, total_tokens, raw_usage,
+                    calculation_status, cache_creation_input_tokens,
                     cache_read_input_tokens
                 )
                 VALUES (
@@ -106,7 +98,16 @@ try:
     print(f"Temporary provider: {provider}")
     print(f"Temporary model: {model}")
 
-    # 1. Insert a temporary version with metadata and both cache-rate fields.
+    # 1. Insert a temporary pricing version with all six v1.2 optional rate tiers.
+    expected_optional_rates = {
+        "cache_creation_1h_cost_per_million": Decimal("2.100000000000"),
+        "long_context_input_cost_per_million": Decimal("2.500000000000"),
+        "long_context_output_cost_per_million": Decimal("8.500000000000"),
+        "long_context_cached_input_cost_per_million": Decimal("0.600000000000"),
+        "long_context_cache_creation_cost_per_million": Decimal("3.200000000000"),
+        "long_context_cache_creation_1h_cost_per_million": Decimal("4.200000000000"),
+    }
+
     pricing_id = repository.add_pricing(
         provider=provider,
         model=model,
@@ -120,6 +121,7 @@ try:
         currency="usd",
         source_url="https://example.invalid/functional-test",
         pricing_metadata={"purpose": "automated functional test", "tag": test_tag},
+        **expected_optional_rates,
     )
     check(pricing_id is not None, "temporary pricing version inserted")
 
@@ -133,8 +135,7 @@ try:
         "input rate retains Decimal precision",
     )
     check(
-        retrieved["cache_creation_cost_per_million"]
-        == Decimal("1.600000000000"),
+        retrieved["cache_creation_cost_per_million"] == Decimal("1.600000000000"),
         "cache-creation rate is persisted separately",
     )
     check(
@@ -142,24 +143,46 @@ try:
         "pricing metadata is persisted and retrieved",
     )
 
-    # 3. Verify pricing history contains the new version.
+    # Verify each new v1.2 field was persisted and returned as a Decimal.
+    for field_name, expected_value in expected_optional_rates.items():
+        check(
+            retrieved[field_name] == expected_value,
+            f"{field_name} is persisted and retains Decimal precision",
+        )
+
+    # 3. Verify pricing history contains the new version and optional rate tiers.
     history = repository.get_pricing_history(provider, model)
     check(
         len(history) == 1 and history[0]["pricing_id"] == pricing_id,
         "pricing history returns the inserted version",
     )
+    for field_name, expected_value in expected_optional_rates.items():
+        check(
+            history[0][field_name] == expected_value,
+            f"pricing history returns {field_name} correctly",
+        )
 
-    # 4. Correct an unused record and verify the correction.
+    # 4. Correct an unused record, including one of the new v1.2 fields.
+    corrected_long_context_rate = Decimal("2.750000000000")
     repository.update_unused_pricing(
         pricing_id,
         input_cost_per_million=Decimal("1.350000000000"),
-        pricing_metadata={"purpose": "automated functional test", "tag": test_tag,
-                          "corrected": True},
+        long_context_input_cost_per_million=corrected_long_context_rate,
+        pricing_metadata={
+            "purpose": "automated functional test",
+            "tag": test_tag,
+            "corrected": True,
+        },
     )
     corrected = repository.get_pricing(provider, model, at_time=now)
     check(
         corrected["input_cost_per_million"] == Decimal("1.350000000000"),
         "unused pricing record can be corrected",
+    )
+    check(
+        corrected["long_context_input_cost_per_million"]
+        == corrected_long_context_rate,
+        "new v1.2 pricing field can be corrected",
     )
     check(
         corrected["pricing_metadata"].get("corrected") is True,
@@ -183,7 +206,7 @@ try:
         print(f"Expected overlap rejection: {exc.sqlstate or type(exc).__name__}")
     check(overlap_rejected, "overlapping pricing period is rejected by PostgreSQL")
 
-    # 6. Use an existing model_call event to test protection of used pricing.
+    # 6. Test protection of pricing already referenced by model_usage.
     temporary_usage_event_id = find_unused_model_call_event()
     if temporary_usage_event_id is None:
         print(
